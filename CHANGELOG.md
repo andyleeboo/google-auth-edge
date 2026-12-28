@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.0] - 2026-12-28
+
+### Added
+
+- Add `verifyFirebaseSessionCookie` and `FIREBASE_SESSION_COOKIE_CERTS_URI` for verifying Firebase Auth session cookies without a service account (closes the equivalent of `kriasoft/web-auth-library#24`).
+- Add zero-dependency pure-Web-Crypto X.509 PEM certificate SPKI extraction (`importRsaPublicX509Cert`) and X.509 certificate map support in `JwksManager`.
+- Add CI verification across `Bun`, `Deno`, and real Cloudflare `workerd` (via Miniflare) alongside Node.js 20, 22, and 24.
+- Document Firebase session cookie verification in `README.md`, `llms.txt`, `docs/recipes.md`, and `skills/google-auth-edge/SKILL.md`.
+
 ## [1.0.0] - 2026-12-28
 
 First stable release, validated in production Cloudflare Workers.

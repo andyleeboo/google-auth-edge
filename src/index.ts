@@ -17,8 +17,10 @@ export { clearJwksCache, defaultJwksManager, JwksManager } from "./jwks.js";
 export type { JwksLookupOptions, JwksManagerOptions } from "./jwks.js";
 export {
   FIREBASE_ID_TOKEN_JWKS_URI,
+  FIREBASE_SESSION_COOKIE_CERTS_URI,
   GOOGLE_OIDC_JWKS_URI,
   verifyFirebaseIdToken,
+  verifyFirebaseSessionCookie,
   verifyGoogleIdToken,
 } from "./verify.js";
 export type {
@@ -38,5 +40,6 @@ export type {
   ServiceAccountCredentials,
   TokenCache,
   VerifyFirebaseIdTokenOptions,
+  VerifyFirebaseSessionCookieOptions,
   VerifyGoogleIdTokenOptions,
 } from "./types.js";

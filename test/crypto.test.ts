@@ -4,11 +4,16 @@ import {
   clearPrivateKeyCache,
   importPkcs8PrivateKey,
   importRsaPublicJwk,
+  importRsaPublicX509Cert,
   signRs256Jwt,
   verifyRs256Signature,
 } from "../src/crypto.js";
 import { GoogleAuthError } from "../src/errors.js";
-import { generateTestKeyPair, type TestKeyPair } from "./helpers.js";
+import {
+  generateTestKeyPair,
+  type TestKeyPair,
+  wrapSpkiAsSelfSignedX509Pem,
+} from "./helpers.js";
 
 describe("Web Crypto RS256 helpers", () => {
   let kp: TestKeyPair;
@@ -68,5 +73,34 @@ describe("Web Crypto RS256 helpers", () => {
         "-----BEGIN PRIVATE KEY-----\n\n-----END PRIVATE KEY-----",
       ),
     ).rejects.toBeInstanceOf(GoogleAuthError);
+  });
+
+  it("imports an RSA public key from an X.509 PEM certificate and verifies RS256", async () => {
+    const certPem = await wrapSpkiAsSelfSignedX509Pem(kp.publicKey);
+    const certKey = await importRsaPublicX509Cert(certPem);
+    const jwt = await signRs256Jwt(
+      { alg: "RS256", typ: "JWT", kid: kp.kid },
+      { iss: "https://session.firebase.google.com/my-app", sub: "u1", iat: 1000, exp: 4600 },
+      kp.privateKeyPem,
+    );
+    const parts = jwt.split(".");
+    expect(await verifyRs256Signature(`${parts[0]}.${parts[1]}`, parts[2] ?? "", certKey)).toBe(true);
+  });
+
+  it("rejects malformed X.509 PEM and truncated DER certificates", async () => {
+    await expect(importRsaPublicX509Cert("not-a-cert")).rejects.toMatchObject({
+      code: "CRYPTO_ERROR",
+    });
+    await expect(
+      importRsaPublicX509Cert("-----BEGIN CERTIFICATE-----\n\n-----END CERTIFICATE-----"),
+    ).rejects.toMatchObject({
+      code: "CRYPTO_ERROR",
+    });
+    // Valid base64 for a truncated SEQUENCE (0x30 0x10 with only 2 bytes).
+    await expect(
+      importRsaPublicX509Cert("-----BEGIN CERTIFICATE-----\nMBAA\n-----END CERTIFICATE-----"),
+    ).rejects.toMatchObject({
+      code: "CRYPTO_ERROR",
+    });
   });
 });

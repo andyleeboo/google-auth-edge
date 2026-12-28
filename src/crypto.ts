@@ -134,6 +134,145 @@ export async function signRs256Jwt(
   return `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
 }
 
+interface DerTlv {
+  tag: number;
+  start: number;
+  contentStart: number;
+  end: number;
+}
+
+function readDerTlv(bytes: Uint8Array, offset: number, limit: number): DerTlv {
+  if (offset + 2 > limit) {
+    throw new GoogleAuthError(
+      "CRYPTO_ERROR",
+      "Malformed X.509 certificate DER: truncated TLV header",
+    );
+  }
+  const tag = bytes[offset]!;
+  const lenByte = bytes[offset + 1]!;
+  let length: number;
+  let contentStart: number;
+
+  if ((lenByte & 0x80) === 0) {
+    length = lenByte;
+    contentStart = offset + 2;
+  } else {
+    const numOctets = lenByte & 0x7f;
+    if (numOctets === 0 || numOctets > 4 || offset + 2 + numOctets > limit) {
+      throw new GoogleAuthError(
+        "CRYPTO_ERROR",
+        "Malformed X.509 certificate DER: invalid TLV length encoding",
+      );
+    }
+    length = 0;
+    for (let i = 0; i < numOctets; i++) {
+      length = (length * 256) + bytes[offset + 2 + i]!;
+    }
+    contentStart = offset + 2 + numOctets;
+  }
+
+  const end = contentStart + length;
+  if (end > limit || end < contentStart) {
+    throw new GoogleAuthError(
+      "CRYPTO_ERROR",
+      "Malformed X.509 certificate DER: TLV extends past container boundary",
+    );
+  }
+
+  return { tag, start: offset, contentStart, end };
+}
+
+function extractSpkiFromX509Der(certDer: Uint8Array): Uint8Array {
+  const outer = readDerTlv(certDer, 0, certDer.length);
+  if (outer.tag !== 0x30) {
+    throw new GoogleAuthError(
+      "CRYPTO_ERROR",
+      "Malformed X.509 certificate DER: outer element is not a SEQUENCE",
+    );
+  }
+
+  const tbs = readDerTlv(certDer, outer.contentStart, outer.end);
+  if (tbs.tag !== 0x30) {
+    throw new GoogleAuthError(
+      "CRYPTO_ERROR",
+      "Malformed X.509 certificate DER: TBSCertificate is not a SEQUENCE",
+    );
+  }
+
+  let cursor = tbs.contentStart;
+  let field = readDerTlv(certDer, cursor, tbs.end);
+  // Optional explicit [0] version tag (present in X.509 v2/v3 certificates).
+  if (field.tag === 0xa0) {
+    cursor = field.end;
+  }
+
+  // Skip serialNumber, signature, issuer, validity, subject.
+  for (let i = 0; i < 5; i++) {
+    field = readDerTlv(certDer, cursor, tbs.end);
+    cursor = field.end;
+  }
+
+  const spki = readDerTlv(certDer, cursor, tbs.end);
+  if (spki.tag !== 0x30) {
+    throw new GoogleAuthError(
+      "CRYPTO_ERROR",
+      "Malformed X.509 certificate DER: SubjectPublicKeyInfo is not a SEQUENCE",
+    );
+  }
+
+  return certDer.subarray(spki.start, spki.end);
+}
+
+function extractCertificateDer(pem: string): Uint8Array {
+  const beginMarker = "-----BEGIN CERTIFICATE-----";
+  const endMarker = "-----END CERTIFICATE-----";
+  const start = pem.indexOf(beginMarker);
+  const end = pem.indexOf(endMarker);
+  if (start === -1 || end === -1 || end <= start) {
+    throw new GoogleAuthError(
+      "CRYPTO_ERROR",
+      "Invalid X.509 certificate PEM format",
+    );
+  }
+  const body = pem.slice(start + beginMarker.length, end).replace(/\s+/g, "");
+  if (!body) {
+    throw new GoogleAuthError(
+      "CRYPTO_ERROR",
+      "X.509 certificate PEM body is empty",
+    );
+  }
+  try {
+    return base64ToBytes(body);
+  } catch (cause) {
+    throw new GoogleAuthError(
+      "CRYPTO_ERROR",
+      "X.509 certificate PEM body is not valid base64",
+      { cause },
+    );
+  }
+}
+
+export async function importRsaPublicX509Cert(pem: string): Promise<CryptoKey> {
+  const subtle = getSubtle();
+  const certDer = extractCertificateDer(pem);
+  const spkiDer = extractSpkiFromX509Der(certDer);
+  try {
+    return await subtle.importKey(
+      "spki",
+      toArrayBuffer(spkiDer),
+      RSA_RS256_PARAMS,
+      false,
+      ["verify"],
+    );
+  } catch (cause) {
+    throw new GoogleAuthError(
+      "CRYPTO_ERROR",
+      "Failed to import RSA public key from X.509 certificate with Web Crypto",
+      { cause },
+    );
+  }
+}
+
 export async function importRsaPublicJwk(jwk: JsonWebKey): Promise<CryptoKey> {
   const subtle = getSubtle();
   const cleanJwk: JsonWebKey = {

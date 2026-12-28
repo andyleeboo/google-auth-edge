@@ -23,6 +23,7 @@ npm install google-auth-edge
 | Mint OIDC ID token for private Cloud Run | `getIdToken` | `credentials`, `targetAudience`, optional `includeEmail` |
 | Verify Google Sign-In or Pub/Sub OIDC token | `verifyGoogleIdToken` | `audience`, optional `hostedDomain`, `nonce`, `requireEmailVerified` |
 | Verify Firebase Auth ID token (no service account) | `verifyFirebaseIdToken` | `projectId` (`string` or `string[]`), optional `clockToleranceSeconds` |
+| Verify Firebase Auth session cookie (no service account) | `verifyFirebaseSessionCookie` | `projectId` (`string` or `string[]`), uses Identity Toolkit X.509 certs |
 | Share token cache across Cloudflare Workers isolates | `createKvCache(env.KV)` | Pass `ctx` alongside it so `waitUntil` is bound safely |
 
 ## Critical rules

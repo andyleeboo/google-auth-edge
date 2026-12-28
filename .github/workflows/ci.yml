@@ -32,8 +32,8 @@ jobs:
       - run: npm run build
       - name: Smoke test ESM and CJS exports
         run: |
-          node --input-type=module -e 'import * as m from "./dist/index.js"; if (!m.getAccessToken || !m.verifyGoogleIdToken) process.exit(1); console.log("ESM ok:", Object.keys(m).length);'
-          node -e 'const m = require("./dist/index.cjs"); if (!m.getAccessToken || !m.verifyGoogleIdToken) process.exit(1); console.log("CJS ok:", Object.keys(m).length);'
+          node --input-type=module -e 'import * as m from "./dist/index.js"; if (!m.getAccessToken || !m.verifyGoogleIdToken || !m.verifyFirebaseSessionCookie) process.exit(1); console.log("ESM ok:", Object.keys(m).length);'
+          node -e 'const m = require("./dist/index.cjs"); if (!m.getAccessToken || !m.verifyGoogleIdToken || !m.verifyFirebaseSessionCookie) process.exit(1); console.log("CJS ok:", Object.keys(m).length);'
       - name: Scan dist for banned Node or dynamic code APIs
         run: |
           if grep -rnE "(node:|\bBuffer\b|process\.env|\beval\(|new Function)" dist/index.js dist/index.cjs; then
@@ -48,7 +48,52 @@ jobs:
             const out = JSON.parse(execSync("npm pack --dry-run --json", { encoding: "utf8" }));
             const pkg = Array.isArray(out) ? out[0] : (out.files ? out : Object.values(out)[0]);
             const files = pkg.files.map((f) => f.path);
-            const bad = files.filter((p) => /(^|\/)\.env|\.(pem|key)$|^test\//.test(p));
+            const bad = files.filter((p) => /(^|\/)\.env|\.(pem|key)$|^test\/|^scripts\//.test(p));
             if (bad.length > 0) { console.error("Forbidden files in tarball:", bad); process.exit(1); }
             console.log("Tarball ok:", files.length, "files");
           '
+
+  verify-bun:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile || npm ci
+      - run: npm run build
+      - run: bun run test
+      - name: Smoke test ESM and CJS exports in Bun
+        run: |
+          bun -e 'import * as m from "./dist/index.js"; if (!m.getAccessToken || !m.verifyFirebaseSessionCookie) process.exit(1); console.log("bun_esm_ok");'
+          bun -e 'const m = require("./dist/index.cjs"); if (!m.getAccessToken || !m.verifyFirebaseSessionCookie) process.exit(1); console.log("bun_cjs_ok");'
+
+  verify-deno:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: denoland/setup-deno@v2
+      - run: npm ci
+      - run: npm run build
+      - run: deno run scripts/smoke-deno.mjs
+
+  verify-workerd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save miniflare
+      - run: node scripts/smoke-workerd.mjs
