@@ -84,6 +84,16 @@ export interface VerifyFirebaseIdTokenOptions {
   nowSeconds?: number;
 }
 
+export interface VerifyFirebaseSessionCookieOptions {
+  projectId: string | readonly string[];
+  clockToleranceSeconds?: number;
+  jwksUri?: string;
+  allowUnsignedEmulatorTokens?: boolean;
+  fetch?: typeof globalThis.fetch;
+  timeoutMs?: number;
+  nowSeconds?: number;
+}
+
 export interface GoogleIdTokenPayload {
   iss: string;
   sub: string;

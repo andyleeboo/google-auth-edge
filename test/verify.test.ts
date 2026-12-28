@@ -4,6 +4,7 @@ import {
   clearJwksCache,
   GoogleAuthError,
   verifyFirebaseIdToken,
+  verifyFirebaseSessionCookie,
   verifyGoogleIdToken,
 } from "../src/index.js";
 import {
@@ -11,6 +12,7 @@ import {
   jsonResponse,
   signTestJwt,
   type TestKeyPair,
+  wrapSpkiAsSelfSignedX509Pem,
 } from "./helpers.js";
 
 const NOW = 1_760_000_000;
@@ -435,5 +437,190 @@ describe("verifyFirebaseIdToken", () => {
       }),
     ).rejects.toMatchObject({ code: "JWKS_FETCH_FAILED" });
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("verifyFirebaseSessionCookie", () => {
+  let kp: TestKeyPair;
+  let certPem: string;
+
+  beforeAll(async () => {
+    kp = await generateTestKeyPair("sc-key-1");
+    certPem = await wrapSpkiAsSelfSignedX509Pem(kp.publicKey);
+  });
+
+  beforeEach(() => {
+    clearJwksCache();
+  });
+
+  it("verifies a valid Firebase session cookie using an X.509 cert map and caches certs", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async () =>
+      jsonResponse(
+        { [kp.kid]: certPem },
+        { headers: { "cache-control": "public, max-age=86400" } },
+      ),
+    );
+    const cookie = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://session.firebase.google.com/my-fb-app",
+        aud: "my-fb-app",
+        sub: "cookie-uid-9",
+        auth_time: NOW - 100,
+        iat: NOW - 50,
+        exp: NOW + 3600,
+      },
+      kp.privateKey,
+    );
+
+    const payload = await verifyFirebaseSessionCookie(cookie, {
+      projectId: "my-fb-app",
+      nowSeconds: NOW,
+      fetch: mockFetch,
+    });
+    expect(payload.uid).toBe("cookie-uid-9");
+
+    await verifyFirebaseSessionCookie(cookie, {
+      projectId: "my-fb-app",
+      nowSeconds: NOW + 10,
+      fetch: mockFetch,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects Firebase ID token issuer (prevents token-type confusion)", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ [kp.kid]: certPem }),
+    );
+    const idToken = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://securetoken.google.com/my-fb-app",
+        aud: "my-fb-app",
+        sub: "u1",
+        auth_time: NOW - 10,
+        iat: NOW - 10,
+        exp: NOW + 60,
+      },
+      kp.privateKey,
+    );
+
+    await expect(
+      verifyFirebaseSessionCookie(idToken, {
+        projectId: "my-fb-app",
+        nowSeconds: NOW,
+        fetch: mockFetch,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ISSUER" });
+  });
+
+  it("supports multi-project allowlists and rejects expired or unsigned emulator cookies", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ [kp.kid]: certPem }),
+    );
+    const cookieB = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://session.firebase.google.com/proj-b",
+        aud: "proj-b",
+        sub: "uid-b",
+        auth_time: NOW - 10,
+        iat: NOW - 10,
+        exp: NOW + 60,
+      },
+      kp.privateKey,
+    );
+    const mixedCookie = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://session.firebase.google.com/proj-a",
+        aud: "proj-b",
+        sub: "uid-mixed",
+        auth_time: NOW - 10,
+        iat: NOW - 10,
+        exp: NOW + 60,
+      },
+      kp.privateKey,
+    );
+    const expiredCookie = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://session.firebase.google.com/proj-b",
+        aud: "proj-b",
+        sub: "uid-exp",
+        auth_time: NOW - 200,
+        iat: NOW - 200,
+        exp: NOW - 10,
+      },
+      kp.privateKey,
+    );
+    const emulatorCookie = `${encodeJsonBase64Url({ alg: "none" })}.${encodeJsonBase64Url({
+      iss: "https://session.firebase.google.com/proj-a",
+      aud: "proj-a",
+      sub: "emu-cookie-1",
+      auth_time: NOW - 5,
+      iat: NOW - 5,
+      exp: NOW + 60,
+    })}.`;
+
+    expect(
+      (await verifyFirebaseSessionCookie(cookieB, {
+        projectId: ["proj-a", "proj-b"],
+        nowSeconds: NOW,
+        fetch: mockFetch,
+      })).uid,
+    ).toBe("uid-b");
+    await expect(
+      verifyFirebaseSessionCookie(mixedCookie, {
+        projectId: ["proj-a", "proj-b"],
+        nowSeconds: NOW,
+        fetch: mockFetch,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ISSUER" });
+    await expect(
+      verifyFirebaseSessionCookie(expiredCookie, {
+        projectId: "proj-b",
+        nowSeconds: NOW,
+        fetch: mockFetch,
+      }),
+    ).rejects.toMatchObject({ code: "TOKEN_EXPIRED" });
+    await expect(
+      verifyFirebaseSessionCookie(emulatorCookie, {
+        projectId: "proj-a",
+        nowSeconds: NOW,
+      }),
+    ).rejects.toBeInstanceOf(GoogleAuthError);
+    expect(
+      (await verifyFirebaseSessionCookie(emulatorCookie, {
+        projectId: "proj-a",
+        allowUnsignedEmulatorTokens: true,
+        nowSeconds: NOW,
+      })).uid,
+    ).toBe("emu-cookie-1");
+  });
+
+  it("rejects JSON cert responses with neither keys array nor X.509 PEM certificates", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ foo: "bar" }),
+    );
+    const cookie = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://session.firebase.google.com/my-fb-app",
+        aud: "my-fb-app",
+        sub: "u1",
+        auth_time: NOW - 10,
+        iat: NOW - 10,
+        exp: NOW + 60,
+      },
+      kp.privateKey,
+    );
+    await expect(
+      verifyFirebaseSessionCookie(cookie, {
+        projectId: "my-fb-app",
+        nowSeconds: NOW,
+        fetch: mockFetch,
+      }),
+    ).rejects.toMatchObject({ code: "JWKS_FETCH_FAILED" });
   });
 });

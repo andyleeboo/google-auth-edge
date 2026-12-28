@@ -176,7 +176,34 @@ const decoded = await verifyFirebaseIdToken(bearerToken, {
 const uid = decoded.uid;
 ```
 
-## 6. Unit testing with Web Crypto RSA keys (Vitest or Bun)
+## 6. Verifying Firebase session cookies (`__session`) in Hono
+
+Uses zero-dependency X.509 PEM certificate parsing against `https://www.googleapis.com/identitytoolkit/v3/relyingparty/publicKeys` and binds `iss` strictly to `https://session.firebase.google.com/<matched-aud>`.
+
+```ts
+import { Hono } from "hono";
+import { getCookie } from "hono/cookie";
+import { GoogleAuthError, verifyFirebaseSessionCookie } from "google-auth-edge";
+
+const app = new Hono<{ Bindings: { FIREBASE_PROJECT_ID: string }; Variables: { uid: string } }>();
+
+app.use("/app/*", async (c, next) => {
+  const cookie = getCookie(c, "__session");
+  if (!cookie) return c.json({ error: "missing_session" }, 401);
+
+  try {
+    const user = await verifyFirebaseSessionCookie(cookie, {
+      projectId: c.env.FIREBASE_PROJECT_ID,
+    });
+    c.set("uid", user.uid);
+    return next();
+  } catch (err) {
+    return c.json({ error: err instanceof GoogleAuthError ? err.code.toLowerCase() : "invalid_session" }, 401);
+  }
+});
+```
+
+## 7. Unit testing with Web Crypto RSA keys (Vitest or Bun)
 
 Reset caches between tests so each test starts cold.
 

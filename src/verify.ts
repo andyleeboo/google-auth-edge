@@ -6,12 +6,15 @@ import type {
   FirebaseIdTokenPayload,
   GoogleIdTokenPayload,
   VerifyFirebaseIdTokenOptions,
+  VerifyFirebaseSessionCookieOptions,
   VerifyGoogleIdTokenOptions,
 } from "./types.js";
 
 export const GOOGLE_OIDC_JWKS_URI = "https://www.googleapis.com/oauth2/v3/certs";
 export const FIREBASE_ID_TOKEN_JWKS_URI =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+export const FIREBASE_SESSION_COOKIE_CERTS_URI =
+  "https://www.googleapis.com/identitytoolkit/v3/relyingparty/publicKeys";
 
 const DEFAULT_GOOGLE_ISSUERS = [
   "https://accounts.google.com",
@@ -213,9 +216,16 @@ export async function verifyGoogleIdToken(
   return payload as GoogleIdTokenPayload;
 }
 
-export async function verifyFirebaseIdToken(
+interface FirebaseVerifySpec {
+  defaultJwksUri: string;
+  issuerPrefix: string;
+  label: string;
+}
+
+async function verifyFirebaseJwt(
   token: string,
-  options: VerifyFirebaseIdTokenOptions,
+  options: VerifyFirebaseIdTokenOptions | VerifyFirebaseSessionCookieOptions,
+  spec: FirebaseVerifySpec,
 ): Promise<FirebaseIdTokenPayload> {
   const allowedProjects = (
     typeof options.projectId === "string"
@@ -245,23 +255,23 @@ export async function verifyFirebaseIdToken(
     if (parsed.header.alg !== "RS256") {
       throw new GoogleAuthError(
         "INVALID_TOKEN",
-        `Unsupported Firebase JWT alg "${String(parsed.header.alg)}"; expected "RS256"`,
+        `Unsupported ${spec.label} alg "${String(parsed.header.alg)}"; expected "RS256"`,
       );
     }
     if (typeof parsed.header.kid !== "string" || !parsed.header.kid) {
       throw new GoogleAuthError(
         "INVALID_TOKEN",
-        "Firebase JWT header missing non-empty kid",
+        `${spec.label} header missing non-empty kid`,
       );
     }
     if (!parsed.signatureSegment) {
       throw new GoogleAuthError(
         "INVALID_TOKEN",
-        "Firebase JWT signature is empty",
+        `${spec.label} signature is empty`,
       );
     }
 
-    const jwksUri = options.jwksUri ?? FIREBASE_ID_TOKEN_JWKS_URI;
+    const jwksUri = options.jwksUri ?? spec.defaultJwksUri;
     const key = await defaultJwksManager.getKey(jwksUri, parsed.header.kid, {
       fetch: options.fetch,
       timeoutMs: options.timeoutMs,
@@ -275,7 +285,7 @@ export async function verifyFirebaseIdToken(
     if (!validSig) {
       throw new GoogleAuthError(
         "INVALID_TOKEN",
-        "Firebase JWT RS256 signature verification failed",
+        `${spec.label} RS256 signature verification failed`,
       );
     }
   }
@@ -285,14 +295,14 @@ export async function verifyFirebaseIdToken(
   if (typeof aud !== "string" || !allowedProjects.includes(aud)) {
     throw new GoogleAuthError(
       "INVALID_AUDIENCE",
-      `Firebase JWT audience "${String(aud)}" does not match allowed projectId`,
+      `${spec.label} audience "${String(aud)}" does not match allowed projectId`,
     );
   }
-  const expectedIssuer = `https://securetoken.google.com/${aud}`;
+  const expectedIssuer = `${spec.issuerPrefix}${aud}`;
   if (payload["iss"] !== expectedIssuer) {
     throw new GoogleAuthError(
       "INVALID_ISSUER",
-      `Firebase JWT issuer "${String(payload["iss"])}" does not match "${expectedIssuer}"`,
+      `${spec.label} issuer "${String(payload["iss"])}" does not match "${expectedIssuer}"`,
     );
   }
 
@@ -300,20 +310,20 @@ export async function verifyFirebaseIdToken(
   if (typeof sub !== "string" || sub.length === 0 || sub.length > 128) {
     throw new GoogleAuthError(
       "INVALID_CLAIM",
-      'Firebase JWT claim "sub" must be a non-empty string of at most 128 characters',
+      `${spec.label} claim "sub" must be a non-empty string of at most 128 characters`,
     );
   }
 
   const exp = assertFiniteNumber(payload["exp"], "exp");
   if (nowSeconds - tolerance >= exp) {
-    throw new GoogleAuthError("TOKEN_EXPIRED", "Firebase JWT has expired");
+    throw new GoogleAuthError("TOKEN_EXPIRED", `${spec.label} has expired`);
   }
 
   const iat = assertFiniteNumber(payload["iat"], "iat");
   if (iat > nowSeconds + tolerance) {
     throw new GoogleAuthError(
       "TOKEN_NOT_YET_VALID",
-      "Firebase JWT issued-at (iat) is in the future",
+      `${spec.label} issued-at (iat) is in the future`,
     );
   }
 
@@ -321,7 +331,7 @@ export async function verifyFirebaseIdToken(
   if (authTime > nowSeconds + tolerance) {
     throw new GoogleAuthError(
       "TOKEN_NOT_YET_VALID",
-      "Firebase JWT auth_time is in the future",
+      `${spec.label} auth_time is in the future`,
     );
   }
 
@@ -329,4 +339,26 @@ export async function verifyFirebaseIdToken(
     ...payload,
     uid: sub,
   } as FirebaseIdTokenPayload;
+}
+
+export async function verifyFirebaseIdToken(
+  token: string,
+  options: VerifyFirebaseIdTokenOptions,
+): Promise<FirebaseIdTokenPayload> {
+  return verifyFirebaseJwt(token, options, {
+    defaultJwksUri: FIREBASE_ID_TOKEN_JWKS_URI,
+    issuerPrefix: "https://securetoken.google.com/",
+    label: "Firebase JWT",
+  });
+}
+
+export async function verifyFirebaseSessionCookie(
+  sessionCookie: string,
+  options: VerifyFirebaseSessionCookieOptions,
+): Promise<FirebaseIdTokenPayload> {
+  return verifyFirebaseJwt(sessionCookie, options, {
+    defaultJwksUri: FIREBASE_SESSION_COOKIE_CERTS_URI,
+    issuerPrefix: "https://session.firebase.google.com/",
+    label: "Firebase session cookie",
+  });
 }

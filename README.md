@@ -143,12 +143,24 @@ const { idToken } = await getIdToken({
 });
 ```
 
+### 8. Verify Firebase session cookies (no service account)
+
+```ts
+import { verifyFirebaseSessionCookie } from "google-auth-edge";
+
+const session = await verifyFirebaseSessionCookie(cookieValue, {
+  projectId: "my-firebase-project", // string or readonly string[]
+});
+console.log(session.uid);
+```
+
 ## Migrating from `google-auth-library` and `firebase-admin`
 
 | Node.js pattern | Edge replacement with `google-auth-edge` |
 | --- | --- |
 | `new JWT({ email, key, scopes }).getAccessToken()` | `getAccessToken({ credentials, scope, cache: createKvCache(env.KV), ctx })` |
 | `getAuth().verifyIdToken(token)` | `verifyFirebaseIdToken(token, { projectId })` |
+| `getAuth().verifySessionCookie(cookie)` | `verifyFirebaseSessionCookie(cookie, { projectId })` |
 | `new OAuth2Client().verifyIdToken({ idToken, audience })` | `verifyGoogleIdToken(idToken, { audience })` |
 | `new JWT(...).fetchIdToken(targetAudience)` | `getIdToken({ credentials, targetAudience })` |
 | `auth.request({ url })` | `createGoogleAuthClient({ credentials, scope }).fetch(url)` |
@@ -175,6 +187,7 @@ This repository ships machine-readable documentation and agent tooling:
 | `createGoogleAuthClient(options)` | Reusable client with `getAccessToken`, `getAuthHeaders`, `getIdToken`, and `fetch` (single 401 retry) |
 | `verifyGoogleIdToken(token, options)` | Verify Google Sign-In / OIDC RS256 ID tokens against Google JWKS |
 | `verifyFirebaseIdToken(token, options)` | Verify Firebase Auth RS256 ID tokens against Secure Token JWKS |
+| `verifyFirebaseSessionCookie(cookie, options)` | Verify Firebase Auth session cookies against Identity Toolkit X.509 certs |
 | `createKvCache(kv, options)` | Cloudflare KV adapter enforcing the 60s minimum `expirationTtl` |
 | `MemoryTokenCache` | Bounded per-isolate in-memory `TokenCache` |
 | `JwksManager` | JWKS cache with `Cache-Control: max-age` and rotation cooldown |

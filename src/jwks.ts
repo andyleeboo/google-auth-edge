@@ -1,5 +1,5 @@
 import { registerCacheClearHook } from "./cache.js";
-import { importRsaPublicJwk } from "./crypto.js";
+import { importRsaPublicJwk, importRsaPublicX509Cert } from "./crypto.js";
 import { GoogleAuthError } from "./errors.js";
 import { assertSecureUrl, DEFAULT_TIMEOUT_MS, fetchWithTimeout } from "./http.js";
 
@@ -154,6 +154,7 @@ export class JwksManager {
       );
     }
 
+    const keys = new Map<string, CryptoKey>();
     const jwkList =
       body !== null &&
       typeof body === "object" &&
@@ -161,30 +162,47 @@ export class JwksManager {
         ? (body as { keys: unknown[] }).keys
         : null;
 
-    if (!jwkList) {
+    if (jwkList) {
+      for (const candidate of jwkList) {
+        if (candidate === null || typeof candidate !== "object") {
+          continue;
+        }
+        const jwk = candidate as JsonWebKey & { kid?: unknown; use?: unknown };
+        if (
+          jwk.kty !== "RSA" ||
+          typeof jwk.kid !== "string" ||
+          !jwk.kid ||
+          (jwk.alg !== undefined && jwk.alg !== "RS256") ||
+          (jwk.use !== undefined && jwk.use !== "sig")
+        ) {
+          continue;
+        }
+        const cryptoKey = await importRsaPublicJwk(jwk);
+        keys.set(jwk.kid, cryptoKey);
+      }
+    } else if (body !== null && typeof body === "object" && !Array.isArray(body)) {
+      for (const [kid, value] of Object.entries(body as Record<string, unknown>)) {
+        if (
+          typeof kid === "string" &&
+          kid.length > 0 &&
+          typeof value === "string" &&
+          value.includes("-----BEGIN CERTIFICATE-----")
+        ) {
+          const cryptoKey = await importRsaPublicX509Cert(value);
+          keys.set(kid, cryptoKey);
+        }
+      }
+      if (keys.size === 0) {
+        throw new GoogleAuthError(
+          "JWKS_FETCH_FAILED",
+          `JWKS response from ${jwksUri} missing keys array or X.509 PEM certificates`,
+        );
+      }
+    } else {
       throw new GoogleAuthError(
         "JWKS_FETCH_FAILED",
-        `JWKS response from ${jwksUri} missing keys array`,
+        `JWKS response from ${jwksUri} missing keys array or X.509 PEM certificates`,
       );
-    }
-
-    const keys = new Map<string, CryptoKey>();
-    for (const candidate of jwkList) {
-      if (candidate === null || typeof candidate !== "object") {
-        continue;
-      }
-      const jwk = candidate as JsonWebKey & { kid?: unknown; use?: unknown };
-      if (
-        jwk.kty !== "RSA" ||
-        typeof jwk.kid !== "string" ||
-        !jwk.kid ||
-        (jwk.alg !== undefined && jwk.alg !== "RS256") ||
-        (jwk.use !== undefined && jwk.use !== "sig")
-      ) {
-        continue;
-      }
-      const cryptoKey = await importRsaPublicJwk(jwk);
-      keys.set(jwk.kid, cryptoKey);
     }
 
     const ttlSeconds = parseMaxAgeSeconds(

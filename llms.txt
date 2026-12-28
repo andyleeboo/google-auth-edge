@@ -122,6 +122,16 @@ const { idToken } = await getIdToken({
 });
 ```
 
+### Verify Firebase session cookies (SSR / Hono `__session` cookie)
+
+```ts
+import { verifyFirebaseSessionCookie } from "google-auth-edge";
+
+const session = await verifyFirebaseSessionCookie(cookieValue, {
+  projectId: "my-firebase-project", // string or readonly string[]
+});
+```
+
 ### Google Workspace Domain-Wide Delegation
 
 ```ts
@@ -151,6 +161,7 @@ const { accessToken } = await getAccessToken({
 - `createGoogleAuthClient(options)` -> `{ getAccessToken, getAuthHeaders, getIdToken, fetch }`
 - `verifyGoogleIdToken(token, options)` -> `GoogleIdTokenPayload`
 - `verifyFirebaseIdToken(token, options)` -> `FirebaseIdTokenPayload` (includes `.uid`)
+- `verifyFirebaseSessionCookie(cookie, options)` -> `FirebaseIdTokenPayload` (verifies `https://session.firebase.google.com/<projectId>` against Identity Toolkit X.509 certs)
 - `createKvCache(kv, options)` -> `TokenCache`
 - `MemoryTokenCache` -> bounded per-isolate `TokenCache`
 - `JwksManager` -> JWKS cache with `Cache-Control: max-age` and 10s rotation cooldown
