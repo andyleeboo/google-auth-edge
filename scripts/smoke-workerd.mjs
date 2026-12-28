@@ -170,12 +170,17 @@ export default {
 `;
 
 const mf = new Miniflare({
-  modules: [
-    { type: "ESModule", path: "worker.mjs", contents: workerCode },
-    { type: "ESModule", path: "google-auth-edge.mjs", contents: distCode },
+  workers: [
+    {
+      name: "google-auth-edge-smoke",
+      modules: [
+        { type: "ESModule", path: "worker.mjs", contents: workerCode },
+        { type: "ESModule", path: "google-auth-edge.mjs", contents: distCode },
+      ],
+      compatibilityDate: "2025-01-01",
+      kvNamespaces: ["TOKEN_KV"],
+    },
   ],
-  compatibilityDate: "2025-01-01",
-  kvNamespaces: ["TOKEN_KV"],
 });
 
 try {
