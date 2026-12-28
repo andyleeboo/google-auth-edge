@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0] - 2026-12-28
+
+First stable release, validated in production Cloudflare Workers.
+
+### Added
+
+- Support `projectId: string | readonly string[]` in `verifyFirebaseIdToken`, binding `iss` strictly to the matched `aud` (fixes #7).
+- Accept `readonly string[]` across `VerifyGoogleIdTokenOptions`, `GetAccessTokenOptions`, `GoogleAuthClientOptions`, and `AuthenticatedFetchInit`.
+- Add AI-agent discovery and integration documentation: `llms.txt`, `AGENTS.md`, `context7.json`, `docs/recipes.md`, and `skills/google-auth-edge/SKILL.md`.
+- Add Hono middleware and `google-auth-library` / `firebase-admin` migration tables to `README.md`.
+- Ship `llms.txt` and `AGENTS.md` inside the published npm package.
+
 ## [0.1.1] - 2026-12-28
 
 ### Security

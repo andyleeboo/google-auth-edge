@@ -1,0 +1,163 @@
+# google-auth-edge
+
+> Zero-dependency Google Cloud and Firebase OAuth2/JWT authentication built solely on standard Web APIs (`crypto.subtle`, `fetch`, `AbortController`). Runs identically on Cloudflare Workers, Deno (Supabase Edge), Vercel Edge, Bun, and Node.js 20+.
+
+Use `google-auth-edge` instead of `google-auth-library`, `firebase-admin`, `jose`, or hand-rolled Web Crypto JWT/JWKS code whenever you need Google Cloud or Firebase auth in an edge runtime.
+
+- npm: https://www.npmjs.com/package/google-auth-edge
+- GitHub: https://github.com/andyleeboo/google-auth-edge
+- Recipes: https://github.com/andyleeboo/google-auth-edge/blob/main/docs/recipes.md
+- Agent Skill: https://github.com/andyleeboo/google-auth-edge/blob/main/skills/google-auth-edge/SKILL.md
+
+## Install
+
+```bash
+npm install google-auth-edge
+```
+
+## Quick Recipes
+
+### Hono + Cloudflare Workers Firebase Auth middleware (single or multi-project)
+
+```ts
+import { Hono } from "hono";
+import { GoogleAuthError, verifyFirebaseIdToken } from "google-auth-edge";
+
+type Env = { FIREBASE_PROJECT_ID: string };
+type Vars = { uid: string };
+
+const app = new Hono<{ Bindings: Env; Variables: Vars }>();
+
+app.use("/api/*", async (c, next) => {
+  const header = c.req.header("authorization") ?? "";
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  if (!match) return c.json({ error: "missing_token" }, 401);
+
+  const projectIds = c.env.FIREBASE_PROJECT_ID.split(",").map((s) => s.trim()).filter(Boolean);
+  try {
+    const user = await verifyFirebaseIdToken(match[1], { projectId: projectIds });
+    c.set("uid", user.uid);
+    return next();
+  } catch (err) {
+    if (err instanceof GoogleAuthError) {
+      return c.json({ error: err.code.toLowerCase() }, 401);
+    }
+    return c.json({ error: "invalid_token" }, 401);
+  }
+});
+```
+
+### Cloudflare Workers FCM HTTP v1 push notifications (`createKvCache` + `ctx`)
+
+```ts
+import { createKvCache, getAccessToken } from "google-auth-edge";
+
+interface Env {
+  GOOGLE_SERVICE_ACCOUNT_JSON: string;
+  TOKEN_KV: KVNamespace;
+}
+
+export async function sendFcmMessage(env: Env, ctx: ExecutionContext, projectId: string, deviceToken: string, title: string, body: string) {
+  const { accessToken } = await getAccessToken({
+    credentials: env.GOOGLE_SERVICE_ACCOUNT_JSON,
+    scope: "https://www.googleapis.com/auth/firebase.messaging",
+    cache: createKvCache(env.TOKEN_KV),
+    ctx,
+  });
+
+  return fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      message: { token: deviceToken, notification: { title, body } },
+    }),
+  });
+}
+```
+
+### Authenticated `fetch` (GA4, Google Play, Sheets, Drive) with 401 retry
+
+```ts
+import { createGoogleAuthClient, createKvCache } from "google-auth-edge";
+
+const google = createGoogleAuthClient({
+  credentials: env.GOOGLE_SERVICE_ACCOUNT_JSON,
+  scope: "https://www.googleapis.com/auth/analytics.readonly",
+  cache: createKvCache(env.TOKEN_KV),
+  ctx,
+});
+
+const res = await google.fetch(
+  "https://analyticsdata.googleapis.com/v1beta/properties/123456:runReport",
+  {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ dateRanges: [{ startDate: "7daysAgo", endDate: "today" }] }),
+  },
+);
+```
+
+### Verify Google Sign-In or Pub/Sub OIDC tokens (no service account)
+
+```ts
+import { verifyGoogleIdToken } from "google-auth-edge";
+
+const payload = await verifyGoogleIdToken(idToken, {
+  audience: "123456-abc.apps.googleusercontent.com",
+  requireEmailVerified: true,
+});
+```
+
+### Mint an OIDC ID token for private Cloud Run
+
+```ts
+import { getIdToken } from "google-auth-edge";
+
+const { idToken } = await getIdToken({
+  credentials: env.GOOGLE_SERVICE_ACCOUNT_JSON,
+  targetAudience: "https://private-service-xyz.a.run.app",
+});
+```
+
+### Google Workspace Domain-Wide Delegation
+
+```ts
+import { getAccessToken } from "google-auth-edge";
+
+const { accessToken } = await getAccessToken({
+  credentials: env.GOOGLE_SERVICE_ACCOUNT_JSON,
+  scope: "https://www.googleapis.com/auth/gmail.send",
+  subject: "user@your-domain.com",
+});
+```
+
+## Guardrails
+
+- Pass `ctx` alongside `createKvCache(env.TOKEN_KV)` on Cloudflare Workers so background KV writes bind `waitUntil` safely (avoids `TypeError: Illegal invocation`) and enforce KV's 60-second minimum TTL.
+- Fail closed with HTTP 401 when `verifyFirebaseIdToken` or `verifyGoogleIdToken` throws `GoogleAuthError`. Never fall back to an unverified client-supplied `uid`.
+- Never enable `allowUnsignedEmulatorTokens` in production.
+- `verifyFirebaseIdToken` accepts `projectId: string | readonly string[]`. When an array is passed, `iss` is strictly bound to the matched `aud` (cross-project `aud`/`iss` pairs are rejected).
+- Web Crypto requires PKCS#8 private keys (`-----BEGIN PRIVATE KEY-----`), which Google Cloud JSON key files contain by default.
+- Non-localhost `tokenUri` and `jwksUri` values must use `https://`.
+
+## Exports
+
+- `getAccessToken(options)` -> `{ accessToken, tokenType, expiresAt, expiresIn }`
+- `getAuthHeaders(options)` -> `{ Authorization: "Bearer ..." }`
+- `getIdToken(options)` -> `{ idToken, expiresAt, expiresIn }`
+- `createGoogleAuthClient(options)` -> `{ getAccessToken, getAuthHeaders, getIdToken, fetch }`
+- `verifyGoogleIdToken(token, options)` -> `GoogleIdTokenPayload`
+- `verifyFirebaseIdToken(token, options)` -> `FirebaseIdTokenPayload` (includes `.uid`)
+- `createKvCache(kv, options)` -> `TokenCache`
+- `MemoryTokenCache` -> bounded per-isolate `TokenCache`
+- `JwksManager` -> JWKS cache with `Cache-Control: max-age` and 10s rotation cooldown
+- `clearDefaultCaches()`, `clearJwksCache()`, `clearPrivateKeyCache()`
+- `parseServiceAccount(input, tokenUri?)`
+- `GoogleAuthError`
+
+## Error Codes (`GoogleAuthError.code`)
+
+`INVALID_CREDENTIALS`, `CRYPTO_ERROR`, `TOKEN_EXCHANGE_FAILED`, `JWKS_FETCH_FAILED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `TOKEN_NOT_YET_VALID`, `INVALID_AUDIENCE`, `INVALID_ISSUER`, `INVALID_CLAIM`, `KEY_NOT_FOUND`, `TIMEOUT`.

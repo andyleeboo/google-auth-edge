@@ -1,6 +1,6 @@
 {
   "name": "google-auth-edge",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Zero-dependency Google Cloud and Firebase OAuth2/JWT auth for Cloudflare Workers, Deno, Bun, Vercel Edge, and Node.js using Web Crypto",
   "license": "MIT",
   "type": "module",
@@ -16,13 +16,22 @@
   },
   "keywords": [
     "google-auth",
+    "google-auth-library",
     "cloudflare-workers",
+    "cloudflare",
     "web-crypto",
     "oauth2",
+    "oidc",
     "jwt",
+    "jwks",
+    "id-token",
     "firebase",
+    "firebase-auth",
+    "fcm",
+    "hono",
     "google-cloud",
     "edge",
+    "serverless",
     "deno",
     "bun",
     "gcp",
@@ -47,7 +56,9 @@
     "dist",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "llms.txt",
+    "AGENTS.md"
   ],
   "engines": {
     "node": ">=20.0.0"

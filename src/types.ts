@@ -51,7 +51,7 @@ export interface CommonAuthOptions {
 
 export interface GetAccessTokenOptions extends CommonAuthOptions {
   credentials: ServiceAccountCredentials | string;
-  scope: string | string[];
+  scope: string | readonly string[];
   subject?: string;
 }
 
@@ -62,9 +62,9 @@ export interface GetIdTokenOptions extends CommonAuthOptions {
 }
 
 export interface VerifyGoogleIdTokenOptions {
-  audience: string | string[];
-  issuers?: string[];
-  hostedDomain?: string | string[];
+  audience: string | readonly string[];
+  issuers?: readonly string[];
+  hostedDomain?: string | readonly string[];
   nonce?: string;
   requireEmailVerified?: boolean;
   clockToleranceSeconds?: number;
@@ -75,7 +75,7 @@ export interface VerifyGoogleIdTokenOptions {
 }
 
 export interface VerifyFirebaseIdTokenOptions {
-  projectId: string;
+  projectId: string | readonly string[];
   clockToleranceSeconds?: number;
   jwksUri?: string;
   allowUnsignedEmulatorTokens?: boolean;
@@ -133,14 +133,14 @@ export interface FirebaseIdTokenPayload {
 
 export interface GoogleAuthClientOptions extends CommonAuthOptions {
   credentials: ServiceAccountCredentials | string;
-  scope?: string | string[];
+  scope?: string | readonly string[];
   subject?: string;
   targetAudience?: string;
   includeEmail?: boolean;
 }
 
 export interface AuthenticatedFetchInit extends RequestInit {
-  scope?: string | string[];
+  scope?: string | readonly string[];
   subject?: string;
   targetAudience?: string;
   includeEmail?: boolean;
