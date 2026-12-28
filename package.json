@@ -1,6 +1,6 @@
 {
   "name": "google-auth-edge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-dependency Google Cloud and Firebase OAuth2/JWT auth for Cloudflare Workers, Deno, Bun, Vercel Edge, and Node.js using Web Crypto",
   "license": "MIT",
   "type": "module",

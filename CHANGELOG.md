@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.1] - 2026-12-28
+
+### Security
+
+- Enforce HTTPS-only URLs (allowing `http://` on loopback hosts for local testing) for `tokenUri` and `jwksUri`.
+- Add CodeQL (`security-extended`) scanning and harden the npm publish workflow for GitHub Actions OIDC Trusted Publishing with npm provenance and zero stored tokens.
+
+### Fixed
+
+- Preserve existing `Request` headers when calling `fetch` through `createGoogleAuthClient`.
+
+### Chore
+
+- Ignore `typescript` `>=7.0.0` in `.github/dependabot.yml` while `tsup` v9 DTS generation requires TypeScript 6.x.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added
