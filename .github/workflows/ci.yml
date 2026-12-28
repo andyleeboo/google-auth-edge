@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Smoke test ESM and CJS exports
+        run: |
+          node --input-type=module -e 'import * as m from "./dist/index.js"; if (!m.getAccessToken || !m.verifyGoogleIdToken) process.exit(1); console.log("ESM ok:", Object.keys(m).length);'
+          node -e 'const m = require("./dist/index.cjs"); if (!m.getAccessToken || !m.verifyGoogleIdToken) process.exit(1); console.log("CJS ok:", Object.keys(m).length);'
+      - name: Verify zero Node built-ins in dist
+        run: |
+          if grep -rnE "(node:|\bBuffer\b|process\.env)" dist/index.js dist/index.cjs; then
+            echo "Node-only API leaked into dist bundle"
+            exit 1
+          fi
+          echo "edge_clean"
