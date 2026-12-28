@@ -347,6 +347,78 @@ describe("verifyFirebaseIdToken", () => {
     expect(allowed.uid).toBe("emu-user-1");
   });
 
+  it("supports multiple project IDs and binds iss strictly to the matched aud", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ keys: [kp.publicJwk] }),
+    );
+    const allowedProjects = ["proj-a", "proj-b"] as const;
+
+    const tokenA = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://securetoken.google.com/proj-a",
+        aud: "proj-a",
+        sub: "user-a",
+        auth_time: NOW - 10,
+        iat: NOW - 10,
+        exp: NOW + 60,
+      },
+      kp.privateKey,
+    );
+    const tokenB = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://securetoken.google.com/proj-b",
+        aud: "proj-b",
+        sub: "user-b",
+        auth_time: NOW - 10,
+        iat: NOW - 10,
+        exp: NOW + 60,
+      },
+      kp.privateKey,
+    );
+    const tokenC = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://securetoken.google.com/proj-c",
+        aud: "proj-c",
+        sub: "user-c",
+        auth_time: NOW - 10,
+        iat: NOW - 10,
+        exp: NOW + 60,
+      },
+      kp.privateKey,
+    );
+    const mixedToken = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      {
+        iss: "https://securetoken.google.com/proj-a",
+        aud: "proj-b",
+        sub: "user-mixed",
+        auth_time: NOW - 10,
+        iat: NOW - 10,
+        exp: NOW + 60,
+      },
+      kp.privateKey,
+    );
+
+    expect(
+      (await verifyFirebaseIdToken(tokenA, { projectId: allowedProjects, nowSeconds: NOW, fetch: mockFetch })).uid,
+    ).toBe("user-a");
+    expect(
+      (await verifyFirebaseIdToken(tokenB, { projectId: allowedProjects, nowSeconds: NOW, fetch: mockFetch })).uid,
+    ).toBe("user-b");
+    await expect(
+      verifyFirebaseIdToken(tokenC, { projectId: allowedProjects, nowSeconds: NOW, fetch: mockFetch }),
+    ).rejects.toMatchObject({ code: "INVALID_AUDIENCE" });
+    await expect(
+      verifyFirebaseIdToken(mixedToken, { projectId: allowedProjects, nowSeconds: NOW, fetch: mockFetch }),
+    ).rejects.toMatchObject({ code: "INVALID_ISSUER" });
+    await expect(
+      verifyFirebaseIdToken(tokenA, { projectId: [], nowSeconds: NOW, fetch: mockFetch }),
+    ).rejects.toMatchObject({ code: "INVALID_AUDIENCE" });
+  });
+
   it("rejects insecure non-localhost jwksUri before fetching", async () => {
     const token = await signTestJwt(
       { alg: "RS256", kid: kp.kid },

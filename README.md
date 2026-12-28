@@ -97,19 +97,42 @@ const payload = await verifyGoogleIdToken(idToken, {
 console.log(payload.sub, payload.email);
 ```
 
-### 5. Verify Firebase Auth ID tokens (no service account)
+### 5. Verify Firebase Auth ID tokens (no service account, single or multi-project)
 
 ```ts
 import { verifyFirebaseIdToken } from "google-auth-edge";
 
 const user = await verifyFirebaseIdToken(bearerToken, {
-  projectId: "my-firebase-project",
+  projectId: ["my-ios-firebase-project", "my-android-firebase-project"],
   // allowUnsignedEmulatorTokens: true, // Local emulator only; defaults to false.
 });
 console.log(user.uid, user.email);
 ```
 
-### 6. Mint a Google OIDC ID token for private Cloud Run
+### 6. Hono + Cloudflare Workers Firebase Auth middleware
+
+```ts
+import { Hono } from "hono";
+import { GoogleAuthError, verifyFirebaseIdToken } from "google-auth-edge";
+
+const app = new Hono<{ Bindings: { FIREBASE_PROJECT_ID: string }; Variables: { uid: string } }>();
+
+app.use("/v1/*", async (c, next) => {
+  const match = /^Bearer\s+(\S+)$/i.exec((c.req.header("authorization") ?? "").trim());
+  if (!match) return c.json({ error: "missing_token" }, 401);
+
+  try {
+    const projectIds = c.env.FIREBASE_PROJECT_ID.split(",").map((s) => s.trim()).filter(Boolean);
+    const user = await verifyFirebaseIdToken(match[1], { projectId: projectIds });
+    c.set("uid", user.uid);
+    return next();
+  } catch (err) {
+    return c.json({ error: err instanceof GoogleAuthError ? err.code.toLowerCase() : "invalid_token" }, 401);
+  }
+});
+```
+
+### 7. Mint a Google OIDC ID token for private Cloud Run
 
 ```ts
 import { getIdToken } from "google-auth-edge";
@@ -119,6 +142,28 @@ const { idToken } = await getIdToken({
   targetAudience: "https://private-service-xyz.a.run.app",
 });
 ```
+
+## Migrating from `google-auth-library` and `firebase-admin`
+
+| Node.js pattern | Edge replacement with `google-auth-edge` |
+| --- | --- |
+| `new JWT({ email, key, scopes }).getAccessToken()` | `getAccessToken({ credentials, scope, cache: createKvCache(env.KV), ctx })` |
+| `getAuth().verifyIdToken(token)` | `verifyFirebaseIdToken(token, { projectId })` |
+| `new OAuth2Client().verifyIdToken({ idToken, audience })` | `verifyGoogleIdToken(idToken, { audience })` |
+| `new JWT(...).fetchIdToken(targetAudience)` | `getIdToken({ credentials, targetAudience })` |
+| `auth.request({ url })` | `createGoogleAuthClient({ credentials, scope }).fetch(url)` |
+
+See [docs/recipes.md](./docs/recipes.md) for full migration and unit-testing examples.
+
+## AI Coding Agents
+
+This repository ships machine-readable documentation and agent tooling:
+
+- [`llms.txt`](./llms.txt) - concise, single-file LLM reference (included in the npm package).
+- [`AGENTS.md`](./AGENTS.md) - integration rules for coding agents (included in the npm package).
+- [`context7.json`](./context7.json) - Context7 indexing config and guardrails.
+- [`docs/recipes.md`](./docs/recipes.md) - copy-paste Hono, FCM, Google Play, GA4, migration, and test recipes.
+- [`skills/google-auth-edge/SKILL.md`](./skills/google-auth-edge/SKILL.md) - declarative agent skill (`npx skills add andyleeboo/google-auth-edge`).
 
 ## API Reference
 

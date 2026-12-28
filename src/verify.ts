@@ -90,7 +90,7 @@ export async function verifyGoogleIdToken(
   options: VerifyGoogleIdTokenOptions,
 ): Promise<GoogleIdTokenPayload> {
   const allowedAudiences = (
-    Array.isArray(options.audience) ? options.audience : [options.audience]
+    Array.isArray(options.audience) ? [...options.audience] : [options.audience]
   )
     .map((a) => a.trim())
     .filter(Boolean);
@@ -186,7 +186,7 @@ export async function verifyGoogleIdToken(
 
   if (options.hostedDomain !== undefined) {
     const allowedDomains = Array.isArray(options.hostedDomain)
-      ? options.hostedDomain
+      ? [...options.hostedDomain]
       : [options.hostedDomain];
     if (
       typeof payload["hd"] !== "string" ||
@@ -217,11 +217,17 @@ export async function verifyFirebaseIdToken(
   token: string,
   options: VerifyFirebaseIdTokenOptions,
 ): Promise<FirebaseIdTokenPayload> {
-  const projectId = options.projectId.trim();
-  if (!projectId) {
+  const allowedProjects = (
+    typeof options.projectId === "string"
+      ? [options.projectId]
+      : [...options.projectId]
+  )
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (allowedProjects.length === 0) {
     throw new GoogleAuthError(
       "INVALID_AUDIENCE",
-      "Firebase projectId must be a non-empty string",
+      "At least one non-empty Firebase projectId is required",
     );
   }
 
@@ -275,14 +281,14 @@ export async function verifyFirebaseIdToken(
   }
 
   const payload = parsed.payload;
-  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
-
-  if (payload["aud"] !== projectId) {
+  const aud = payload["aud"];
+  if (typeof aud !== "string" || !allowedProjects.includes(aud)) {
     throw new GoogleAuthError(
       "INVALID_AUDIENCE",
-      `Firebase JWT audience "${String(payload["aud"])}" does not match projectId "${projectId}"`,
+      `Firebase JWT audience "${String(aud)}" does not match allowed projectId`,
     );
   }
+  const expectedIssuer = `https://securetoken.google.com/${aud}`;
   if (payload["iss"] !== expectedIssuer) {
     throw new GoogleAuthError(
       "INVALID_ISSUER",

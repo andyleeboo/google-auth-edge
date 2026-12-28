@@ -15,8 +15,8 @@ interface CachedAccessToken {
   expiresAt: number;
 }
 
-function normalizeScope(scope: string | string[]): string {
-  const tokens = (Array.isArray(scope) ? scope : scope.split(/\s+/))
+function normalizeScope(scope: string | readonly string[]): string {
+  const tokens = (typeof scope === "string" ? scope.split(/\s+/) : [...scope])
     .map((s) => s.trim())
     .filter(Boolean);
   if (tokens.length === 0) {
