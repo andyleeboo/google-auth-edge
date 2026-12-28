@@ -114,19 +114,29 @@ export default {
       });
     };
 
+    const pending = [];
+    const trackedCtx = {
+      waitUntil(promise) {
+        pending.push(promise);
+        // Forward to the real workerd ExecutionContext to prove no Illegal invocation.
+        ctx.waitUntil(promise);
+      },
+    };
+
     const cache = createKvCache(env.TOKEN_KV);
     const first = await getAccessToken({
       credentials: { client_email: "svc@test.iam.gserviceaccount.com", private_key: pkcs8Pem },
       scope: "https://www.googleapis.com/auth/firebase.messaging",
       cache,
-      ctx,
+      ctx: trackedCtx,
       fetch: mockTokenFetch,
     });
+    await Promise.all(pending);
     const second = await getAccessToken({
       credentials: { client_email: "svc@test.iam.gserviceaccount.com", private_key: pkcs8Pem },
       scope: "https://www.googleapis.com/auth/firebase.messaging",
       cache,
-      ctx,
+      ctx: trackedCtx,
       fetch: mockTokenFetch,
     });
 
@@ -170,17 +180,12 @@ export default {
 `;
 
 const mf = new Miniflare({
-  workers: [
-    {
-      name: "google-auth-edge-smoke",
-      modules: [
-        { type: "ESModule", path: "worker.mjs", contents: workerCode },
-        { type: "ESModule", path: "google-auth-edge.mjs", contents: distCode },
-      ],
-      compatibilityDate: "2025-01-01",
-      kvNamespaces: ["TOKEN_KV"],
-    },
+  modules: [
+    { type: "ESModule", path: "worker.mjs", contents: workerCode },
+    { type: "ESModule", path: "google-auth-edge.mjs", contents: distCode },
   ],
+  compatibilityDate: "2025-01-01",
+  kvNamespaces: ["TOKEN_KV"],
 });
 
 try {
