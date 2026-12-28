@@ -346,4 +346,22 @@ describe("verifyFirebaseIdToken", () => {
     });
     expect(allowed.uid).toBe("emu-user-1");
   });
+
+  it("rejects insecure non-localhost jwksUri before fetching", async () => {
+    const token = await signTestJwt(
+      { alg: "RS256", kid: kp.kid },
+      { iss: "accounts.google.com", aud: "a", sub: "u", iat: NOW, exp: NOW + 60 },
+      kp.privateKey,
+    );
+    const mockFetch = vi.fn<typeof fetch>();
+    await expect(
+      verifyGoogleIdToken(token, {
+        audience: "a",
+        jwksUri: "http://evil.example/jwks",
+        nowSeconds: NOW,
+        fetch: mockFetch,
+      }),
+    ).rejects.toMatchObject({ code: "JWKS_FETCH_FAILED" });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 });

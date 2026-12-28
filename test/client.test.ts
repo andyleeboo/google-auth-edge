@@ -124,4 +124,39 @@ describe("createGoogleAuthClient", () => {
     const res = await client.fetch("https://service.a.run.app/hello");
     expect(await res.json()).toEqual({ auth: `Bearer ${idJwt}` });
   });
+
+  it("preserves headers from a Request input when init.headers is omitted", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input).includes("oauth2.googleapis.com/token")) {
+        return jsonResponse({
+          access_token: "req-tok",
+          expires_in: 3600,
+          token_type: "Bearer",
+        });
+      }
+      const h = new Headers(init?.headers);
+      return jsonResponse({
+        xReq: h.get("x-req"),
+        auth: h.get("Authorization"),
+      });
+    });
+
+    const client = createGoogleAuthClient({
+      credentials: {
+        client_email: "svc@demo.iam.gserviceaccount.com",
+        private_key: kp.privateKeyPem,
+      },
+      scope: "https://www.googleapis.com/auth/cloud-platform",
+      fetch: mockFetch,
+    });
+
+    const req = new Request("https://example.googleapis.com/items", {
+      headers: { "x-req": "ok" },
+    });
+    const res = await client.fetch(req);
+    expect(await res.json()).toEqual({
+      xReq: "ok",
+      auth: "Bearer req-tok",
+    });
+  });
 });

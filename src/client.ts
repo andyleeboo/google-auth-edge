@@ -124,7 +124,10 @@ export function createGoogleAuthClient(
       const fetchImpl = clientOptions.fetch ?? globalThis.fetch;
       const send = async (refresh: boolean): Promise<Response> => {
         const authHeader = await getAuthorizationHeader(init, refresh);
-        const headers = new Headers(requestInit.headers);
+        const baseHeaders =
+          requestInit.headers ??
+          (input instanceof Request ? input.headers : undefined);
+        const headers = new Headers(baseHeaders);
         headers.set("Authorization", authHeader);
         return fetchImpl(input, { ...requestInit, headers });
       };

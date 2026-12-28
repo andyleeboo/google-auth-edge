@@ -61,4 +61,29 @@ describe("parseServiceAccount", () => {
       }
     }
   });
+
+  it("enforces HTTPS tokenUri except on loopback hosts", () => {
+    try {
+      parseServiceAccount(
+        {
+          client_email: "svc@example.iam.gserviceaccount.com",
+          private_key: SAMPLE_KEY,
+        },
+        "http://evil.example/token",
+      );
+      expect.unreachable("should have rejected http tokenUri");
+    } catch (err) {
+      expect(err).toBeInstanceOf(GoogleAuthError);
+      expect((err as GoogleAuthError).code).toBe("INVALID_CREDENTIALS");
+    }
+
+    const local = parseServiceAccount(
+      {
+        client_email: "svc@example.iam.gserviceaccount.com",
+        private_key: SAMPLE_KEY,
+      },
+      "http://127.0.0.1:9099/token",
+    );
+    expect(local.tokenUri).toBe("http://127.0.0.1:9099/token");
+  });
 });

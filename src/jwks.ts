@@ -1,7 +1,7 @@
 import { registerCacheClearHook } from "./cache.js";
 import { importRsaPublicJwk } from "./crypto.js";
 import { GoogleAuthError } from "./errors.js";
-import { DEFAULT_TIMEOUT_MS, fetchWithTimeout } from "./http.js";
+import { assertSecureUrl, DEFAULT_TIMEOUT_MS, fetchWithTimeout } from "./http.js";
 
 const DEFAULT_JWKS_TTL_SECONDS = 3600;
 const MIN_JWKS_TTL_SECONDS = 60;
@@ -58,6 +58,7 @@ export class JwksManager {
     kid: string,
     options: JwksLookupOptions = {},
   ): Promise<CryptoKey> {
+    assertSecureUrl(jwksUri, "jwksUri", "JWKS_FETCH_FAILED");
     const fetchImpl = options.fetch ?? globalThis.fetch;
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const nowMs = options.nowMs ?? Date.now();

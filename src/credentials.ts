@@ -1,4 +1,5 @@
 import { GoogleAuthError } from "./errors.js";
+import { assertSecureUrl } from "./http.js";
 import type { ServiceAccountCredentials } from "./types.js";
 
 export const DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token";
@@ -82,10 +83,15 @@ export function parseServiceAccount(
     );
   }
 
-  const tokenUri =
+  const rawTokenUri =
     overrideTokenUri?.trim() ||
     (typeof obj["token_uri"] === "string" && obj["token_uri"].trim()) ||
     DEFAULT_TOKEN_URI;
+  const tokenUri = assertSecureUrl(
+    rawTokenUri,
+    "tokenUri",
+    "INVALID_CREDENTIALS",
+  );
 
   return {
     clientEmail,

@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,17 +15,47 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
-          cache: npm
-      - run: npm ci
-      - run: npm run check
-      - name: Verify zero Node built-ins in dist
+      - name: Verify npm version and release tag
         run: |
-          if grep -rnE "(node:|\bBuffer\b|process\.env)" dist/index.js dist/index.cjs; then
-            echo "Node-only API leaked into dist bundle"
+          npm --version
+          node -e '
+            const pkgVer = require("./package.json").version;
+            const ref = process.env.GITHUB_REF || "";
+            const refName = process.env.GITHUB_REF_NAME || "";
+            if (ref.startsWith("refs/tags/v") && refName !== `v${pkgVer}`) {
+              console.error(`Tag ${refName} does not match package.json version v${pkgVer}`);
+              process.exit(1);
+            }
+            console.log("Release version check ok:", pkgVer);
+          '
+      - run: npm ci
+      - name: Enforce zero runtime dependencies
+        run: |
+          node -e 'const p = require("./package.json"); if (Object.keys(p.dependencies || {}).length !== 0) { console.error("Runtime dependencies are forbidden"); process.exit(1); }'
+      - run: npm audit --audit-level=high
+      - run: npm run check
+      - name: Scan dist for banned Node or dynamic code APIs
+        run: |
+          if grep -rnE "(node:|\bBuffer\b|process\.env|\beval\(|new Function)" dist/index.js dist/index.cjs; then
+            echo "Banned API leaked into dist bundle"
             exit 1
           fi
-      - run: npm publish --provenance --access public
+          echo "edge_clean"
+      - name: Verify tarball hygiene
+        run: |
+          node -e '
+            const { execSync } = require("node:child_process");
+            const out = JSON.parse(execSync("npm pack --dry-run --json", { encoding: "utf8" }));
+            const pkg = Array.isArray(out) ? out[0] : (out.files ? out : Object.values(out)[0]);
+            const files = pkg.files.map((f) => f.path);
+            const bad = files.filter((p) => /(^|\/)\.env|\.(pem|key)$|^test\//.test(p));
+            if (bad.length > 0) { console.error("Forbidden files in tarball:", bad); process.exit(1); }
+            console.log("Tarball ok:", files.length, "files");
+          '
+      - run: npm publish --access public
