@@ -208,6 +208,11 @@ Web Crypto requires PKCS#8 PEM keys (`-----BEGIN PRIVATE KEY-----`), which Googl
 openssl pkcs8 -topk8 -nocrypt -in key.pem -out key-pkcs8.pem
 ```
 
+## Related Edge Packages
+
+- [`apple-auth-edge`](https://github.com/andyleeboo/apple-auth-edge) - zero-dependency Apple APNs, App Store Connect, StoreKit 2 JWS (pinned Apple Root CA-G3 x5c), and Sign in with Apple auth for edge runtimes.
+- [`fcm-edge`](https://github.com/andyleeboo/fcm-edge) - edge-native FCM HTTP v1 push client built on `google-auth-edge`.
+
 ## Security
 
 See [SECURITY.md](./SECURITY.md) for private vulnerability reporting.
